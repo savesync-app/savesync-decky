@@ -6,6 +6,6 @@
   "publish": {
     "tags": ["saves", "cloud", "sync", "emulation", "backup"],
     "description": "Sync and version your saves from Steam, Switch emulators (Eden, Lichii, Ryujinx …), recomps, RetroArch and non-Steam games with your own SaveSync server.",
-    "image": "https://raw.githubusercontent.com/savesync-app/savesync-decky/main/assets/logo.png"
+    "image": "https://raw.githubusercontent.com/savesync-app/savesync-decky/main/res/logo.png"
   }
 }
