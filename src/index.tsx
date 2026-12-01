@@ -2,6 +2,7 @@
 //
 // The Python backend runs the same `savesync` agent as on Linux desktops; this panel shows its
 // status, pairs the Deck with the server, and syncs when a game starts and when it closes.
+// It also checks for a new version of itself and lets Decky install it.
 
 import { callable, definePlugin, toaster } from "@decky/api";
 import {
@@ -20,6 +21,20 @@ import { FaSyncAlt } from "react-icons/fa";
 import { LANGUAGES, languageSetting, msg, setLanguage, steamLanguage, t, tn } from "./i18n";
 
 declare const SteamClient: any;
+
+interface UpdateInfo {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  error: string | null;
+}
+
+interface Prepared {
+  version?: string;
+  url?: string;
+  sha256?: string;
+  error?: string;
+}
 
 type Phase = "idle" | "syncing" | "offline" | "unpaired" | "paused" | "error";
 
@@ -58,6 +73,74 @@ const syncNow = callable<[gameId: string | null], { report?: Report; error?: str
 const pair = callable<[server: string, secret: string, name: string], { server_name?: string; error?: string }>("pair");
 const setPaused = callable<[paused: boolean], { error?: string }>("set_paused");
 const unpair = callable<[], { error?: string }>("unpair");
+const checkUpdate = callable<[force: boolean], UpdateInfo>("check_update");
+const prepareUpdate = callable<[], Prepared>("prepare_update");
+
+/** Hands a checked update to Decky. It asks to confirm, checks the SHA-256 again and installs it
+ * the same way as a plugin from its store. */
+async function installUpdate(): Promise<string | null> {
+  const r = await prepareUpdate();
+  if (r.error || !r.url || !r.version || !r.sha256) return msg(r.error) || t("The update is not ready.");
+  const backend = (window as any).DeckyBackend;
+  if (typeof backend?.call !== "function") {
+    return t("This Decky version cannot install updates for SaveSync. Update Decky Loader, or install the plugin from the SaveSync app in desktop mode.");
+  }
+  // 2 = update, in Decky's install types.
+  await backend.call("utilities/install_plugin", r.url, "SaveSync", r.version, r.sha256, 2);
+  return null;
+}
+
+function Updates() {
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void checkUpdate(false).then(setInfo);
+  }, []);
+
+  if (!info) return null;
+  const description = info.available
+    ? t("Version {v} is available.", { v: info.latest ?? "" })
+    : info.error
+      ? t("Could not check for updates: {error}", { error: msg(info.error) })
+      : t("Up to date.");
+
+  return (
+    <PanelSection title={t("Updates")}>
+      <PanelSectionRow>
+        <Field label={`SaveSync ${info.current}`} description={description} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        {info.available ? (
+          <ButtonItem
+            layout="below"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const error = await installUpdate();
+              setBusy(false);
+              if (error) toaster.toast({ title: "SaveSync", body: error });
+            }}
+          >
+            {busy ? t("Getting the update…") : t("Update to {v}", { v: info.latest ?? "" })}
+          </ButtonItem>
+        ) : (
+          <ButtonItem
+            layout="below"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setInfo(await checkUpdate(true));
+              setBusy(false);
+            }}
+          >
+            {busy ? t("Checking…") : t("Check for updates")}
+          </ButtonItem>
+        )}
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
 
 function stateLabel(state: string): string {
   const labels: Record<string, string> = {
@@ -208,6 +291,7 @@ function Content() {
             <Field label={t("The sync service is starting…")} description={status.error} />
           </PanelSectionRow>
         </PanelSection>
+        <Updates />
         <Language onChange={relang} />
       </>
     );
@@ -216,6 +300,7 @@ function Content() {
     return (
       <>
         <PairForm onDone={refresh} />
+        <Updates />
         <Language onChange={relang} />
       </>
     );
@@ -298,6 +383,7 @@ function Content() {
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
+      <Updates />
       <Language onChange={relang} />
     </>
   );
@@ -339,6 +425,18 @@ export default definePlugin(() => {
     console.warn("SaveSync: standby hooks unavailable", e);
   }
 
+  // Say once when a new version is out. The backend checks a minute after start, then every 6 hours.
+  let told: string | null = null;
+  const tellAboutUpdate = async () => {
+    const info = await checkUpdate(false);
+    if (info.available && info.latest !== told) {
+      told = info.latest;
+      toaster.toast({ title: "SaveSync", body: t("Version {v} is available. Open SaveSync to update.", { v: info.latest ?? "" }) });
+    }
+  };
+  const updateTimer = setInterval(() => void tellAboutUpdate().catch(() => {}), 30 * 60 * 1000);
+  setTimeout(() => void tellAboutUpdate().catch(() => {}), 90 * 1000);
+
   return {
     name: "SaveSync",
     titleView: <div className={staticClasses.Title}>SaveSync</div>,
@@ -347,6 +445,7 @@ export default definePlugin(() => {
     onDismount() {
       registration?.unregister();
       power.forEach((p) => p.unregister());
+      clearInterval(updateTimer);
     },
   };
 });
