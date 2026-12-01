@@ -21,6 +21,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # On a version tag, stop before building when CHANGELOG.md has no entry for it, or when
+      # package.json has another version: the plugin compares it with the release to find updates.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          .github/release-notes.sh --title "$GITHUB_REF_NAME"
+          test "v$(jq -r .version package.json)" = "$GITHUB_REF_NAME" || { echo "::error::package.json is not $GITHUB_REF_NAME"; exit 1; }
       - run: python3 -m unittest discover -s tests
       - uses: docker/setup-buildx-action@v3
       - uses: actions/setup-node@v4
@@ -34,7 +41,13 @@ jobs:
           name: SaveSync-decky
           path: build/SaveSync-decky.zip
       - if: startsWith(github.ref, 'refs/tags/v')
+        name: Release notes
+        run: .github/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: build/SaveSync-decky.zip
-          generate_release_notes: true
+          name: ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/notes.md
