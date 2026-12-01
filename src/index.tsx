@@ -317,6 +317,28 @@ export default definePlugin(() => {
     console.warn("SaveSync: game lifecycle hooks unavailable", e);
   }
 
+  // Standby: upload before the Deck sleeps, and get the newest saves when it wakes up. The agent
+  // also notices a wake-up by itself and retries until the Wi-Fi is back.
+  const power: { unregister: () => void }[] = [];
+  try {
+    power.push(
+      SteamClient.System.RegisterForOnSuspendRequest(() => {
+        void syncNow(null).catch(() => {});
+      }),
+    );
+    power.push(
+      SteamClient.System.RegisterForOnResumeFromSuspend(() => {
+        setTimeout(() => {
+          void syncNow(null)
+            .then((r) => toastReport(r.report, true))
+            .catch(() => {});
+        }, 3000);
+      }),
+    );
+  } catch (e) {
+    console.warn("SaveSync: standby hooks unavailable", e);
+  }
+
   return {
     name: "SaveSync",
     titleView: <div className={staticClasses.Title}>SaveSync</div>,
@@ -324,6 +346,7 @@ export default definePlugin(() => {
     icon: <FaSyncAlt />,
     onDismount() {
       registration?.unregister();
+      power.forEach((p) => p.unregister());
     },
   };
 });
