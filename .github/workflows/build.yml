@@ -1,0 +1,39 @@
+# Builds build/SaveSync-decky.zip (plugin UI + backend + the `savesync` agent from
+# savesync-app/savesync). Runs on every push to main (artifact) and on version tags (GitHub release).
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      savesync_ref:
+        description: "Branch or tag of savesync-app/savesync to take the agent from"
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: scripts/build.sh
+        env:
+          # On a release tag the agent comes from the same tag of the server repo.
+          SAVESYNC_REF: ${{ inputs.savesync_ref || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || 'main' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SaveSync-decky
+          path: build/SaveSync-decky.zip
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/SaveSync-decky.zip
+          generate_release_notes: true

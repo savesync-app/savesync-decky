@@ -1,0 +1,21 @@
+{
+  "name": "savesync-decky",
+  "version": "0.1.0",
+  "description": "SaveSync for the Steam Deck: cloud saves with history for every launcher and emulator",
+  "type": "module",
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w"
+  },
+  "license": "MIT",
+  "remote_binary": [],
+  "devDependencies": {
+    "@decky/api": "^1.1.3",
+    "@decky/rollup": "^1.0.2",
+    "@decky/ui": "^5.0.2",
+    "@types/react": "^18.3.32",
+    "react-icons": "^5.7.0",
+    "rollup": "^4.69.2",
+    "typescript": "^5.9.3"
+  }
+}
