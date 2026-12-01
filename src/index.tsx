@@ -6,6 +6,7 @@
 import { callable, definePlugin, toaster } from "@decky/api";
 import {
   ButtonItem,
+  DropdownItem,
   Field,
   PanelSection,
   PanelSectionRow,
@@ -16,6 +17,7 @@ import {
 } from "@decky/ui";
 import { useEffect, useState } from "react";
 import { FaSyncAlt } from "react-icons/fa";
+import { LANGUAGES, languageSetting, msg, setLanguage, steamLanguage, t, tn } from "./i18n";
 
 declare const SteamClient: any;
 
@@ -57,40 +59,43 @@ const pair = callable<[server: string, secret: string, name: string], { server_n
 const setPaused = callable<[paused: boolean], { error?: string }>("set_paused");
 const unpair = callable<[], { error?: string }>("unpair");
 
-const STATE_LABEL: Record<string, string> = {
-  synced: "Up to date",
-  uploaded: "Uploaded",
-  downloaded: "Downloaded",
-  conflict: "Conflict resolved",
-  behind: "Newer save available",
-  empty: "No save yet",
-  off: "Off",
-  paused: "Paused",
-  error: "Error",
-};
+function stateLabel(state: string): string {
+  const labels: Record<string, string> = {
+    synced: t("Up to date"),
+    uploaded: t("Uploaded"),
+    downloaded: t("Downloaded"),
+    conflict: t("Conflict resolved"),
+    behind: t("Newer save available"),
+    empty: t("No save yet"),
+    off: t("Off"),
+    paused: t("Paused"),
+    error: t("Error"),
+  };
+  return labels[state] ?? state;
+}
 
 function timeAgo(ms: number | null): string {
-  if (!ms) return "never";
+  if (!ms) return t("never");
   const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 45) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
+  if (s < 45) return t("just now");
+  if (s < 3600) return tn(Math.round(s / 60), "{n} minute ago", "{n} minutes ago");
+  if (s < 86400) return tn(Math.round(s / 3600), "{n} hour ago", "{n} hours ago");
+  return tn(Math.round(s / 86400), "{n} day ago", "{n} days ago");
 }
 
 function toastReport(r: Report | undefined, quietWhenUnchanged: boolean) {
   if (!r) return;
   const changed = r.uploaded + r.downloaded + r.conflicts;
   if (r.errors > 0) {
-    toaster.toast({ title: "SaveSync", body: `${r.errors} save location(s) failed to sync` });
+    toaster.toast({ title: "SaveSync", body: tn(r.errors, "{n} save location failed to sync", "{n} save locations failed to sync") });
   } else if (changed > 0) {
     const parts = [];
-    if (r.uploaded) parts.push(`${r.uploaded} uploaded`);
-    if (r.downloaded) parts.push(`${r.downloaded} downloaded`);
-    if (r.conflicts) parts.push(`${r.conflicts} conflict(s) resolved`);
+    if (r.uploaded) parts.push(tn(r.uploaded, "{n} uploaded", "{n} uploaded"));
+    if (r.downloaded) parts.push(tn(r.downloaded, "{n} downloaded", "{n} downloaded"));
+    if (r.conflicts) parts.push(tn(r.conflicts, "{n} conflict resolved", "{n} conflicts resolved"));
     toaster.toast({ title: "SaveSync", body: parts.join(" · ") });
   } else if (!quietWhenUnchanged) {
-    toaster.toast({ title: "SaveSync", body: "Everything is up to date" });
+    toaster.toast({ title: "SaveSync", body: t("Everything is up to date") });
   }
 }
 
@@ -106,42 +111,69 @@ function PairForm({ onDone }: { onDone: () => void }) {
     setError(null);
     const r = await pair(server, code, name);
     setBusy(false);
-    if (r.error) setError(r.error);
+    if (r.error) setError(msg(r.error));
     else {
-      toaster.toast({ title: "SaveSync", body: `Connected to ${r.server_name}` });
+      toaster.toast({ title: "SaveSync", body: t("Connected to {server}", { server: r.server_name ?? "" }) });
       onDone();
     }
   };
 
   return (
-    <PanelSection title="Connect">
+    <PanelSection title={t("Connect")}>
       <PanelSectionRow>
-        <Field description="Address of your SaveSync server, e.g. nas.local or 192.168.1.10. Get a pairing code in its web console under Devices → Add device." />
+        <Field description={t("Address of your SaveSync server, e.g. nas.local, 192.168.1.10 or saves.example.com. Get a pairing code in its web console under Devices → Add device.")} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <TextField label="Server" value={server} onChange={(e) => setServer(e.target.value)} />
+        <TextField label={t("Server")} value={server} onChange={(e) => setServer(e.target.value)} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <TextField label="Pairing code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <TextField label={t("Pairing code")} value={code} onChange={(e) => setCode(e.target.value)} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <TextField label="Device name" value={name} onChange={(e) => setName(e.target.value)} />
+        <TextField label={t("Device name")} value={name} onChange={(e) => setName(e.target.value)} />
       </PanelSectionRow>
       {error && (
         <PanelSectionRow>
-          <Field label="Could not connect" description={error} />
+          <Field label={t("Could not connect")} description={error} />
         </PanelSectionRow>
       )}
       <PanelSectionRow>
         <ButtonItem layout="below" disabled={busy || !server || !code} onClick={submit}>
-          {busy ? "Connecting…" : "Connect"}
+          {busy ? t("Connecting…") : t("Connect")}
         </ButtonItem>
       </PanelSectionRow>
     </PanelSection>
   );
 }
 
+/** The panel's language: Steam's, or one picked here. */
+function Language({ onChange }: { onChange: () => void }) {
+  const steam = LANGUAGES.find((l) => l.code === steamLanguage())?.name ?? "English";
+  const options = [
+    { data: "", label: t("Automatic ({language})", { language: steam }) },
+    ...LANGUAGES.map((l) => ({ data: l.code, label: l.name })),
+  ];
+  return (
+    <PanelSection title={t("Language")}>
+      <PanelSectionRow>
+        <DropdownItem
+          label={t("Language")}
+          description={t("Automatic follows the language of Steam.")}
+          rgOptions={options}
+          selectedOption={languageSetting() ?? ""}
+          onChange={(o: { data: string }) => {
+            setLanguage(o.data || null);
+            onChange();
+          }}
+        />
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
 function Content() {
+  const [, setLanguageTick] = useState(0);
+  const relang = () => setLanguageTick((n) => n + 1);
   const [status, setStatus] = useState<Status | null>(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -170,26 +202,36 @@ function Content() {
   }
   if (status.error) {
     return (
-      <PanelSection title="SaveSync">
-        <PanelSectionRow>
-          <Field label="The sync service is starting…" description={status.error} />
-        </PanelSectionRow>
-      </PanelSection>
+      <>
+        <PanelSection title="SaveSync">
+          <PanelSectionRow>
+            <Field label={t("The sync service is starting…")} description={status.error} />
+          </PanelSectionRow>
+        </PanelSection>
+        <Language onChange={relang} />
+      </>
     );
   }
-  if (!status.paired) return <PairForm onDone={refresh} />;
+  if (!status.paired) {
+    return (
+      <>
+        <PairForm onDone={refresh} />
+        <Language onChange={relang} />
+      </>
+    );
+  }
 
   const busy = syncing || status.phase === "syncing";
   const headline =
     status.phase === "syncing"
-      ? status.progress ?? "Syncing…"
+      ? (msg(status.progress) || t("Syncing…"))
       : status.phase === "offline"
-        ? "Server not reachable"
+        ? t("Server not reachable")
         : status.phase === "error"
-          ? status.last_error ?? "Sync failed"
+          ? (msg(status.last_error) || t("Sync failed"))
           : status.paused
-            ? "Paused"
-            : `Synced ${timeAgo(status.last_run)}`;
+            ? t("Paused")
+            : t("Synced {when}", { when: timeAgo(status.last_run) });
   const recent = [...status.sources]
     .filter((s) => s.state !== "empty")
     .sort((a, b) => (b.last_sync ?? 0) - (a.last_sync ?? 0))
@@ -199,7 +241,7 @@ function Content() {
     <>
       <PanelSection title={status.server_name ?? "SaveSync"}>
         <PanelSectionRow>
-          <Field label={headline} description={`${status.sources.length} save locations on this Deck`} />
+          <Field label={headline} description={tn(status.sources.length, "{n} save location on this Deck", "{n} save locations on this Deck")} />
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem
@@ -209,17 +251,17 @@ function Content() {
               setSyncing(true);
               const r = await syncNow(null);
               setSyncing(false);
-              if (r.error) toaster.toast({ title: "SaveSync", body: r.error });
+              if (r.error) toaster.toast({ title: "SaveSync", body: msg(r.error) });
               else toastReport(r.report, false);
               void refresh();
             }}
           >
-            {busy ? "Syncing…" : "Sync now"}
+            {busy ? t("Syncing…") : t("Sync now")}
           </ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
-            label="Pause syncing"
+            label={t("Pause syncing")}
             checked={status.paused}
             onChange={async (v: boolean) => {
               await setPaused(v);
@@ -228,19 +270,19 @@ function Content() {
           />
         </PanelSectionRow>
       </PanelSection>
-      <PanelSection title="Recent">
+      <PanelSection title={t("Recent")}>
         {recent.length === 0 && (
           <PanelSectionRow>
-            <Field description="No saves found yet. Play a game and SaveSync picks it up." />
+            <Field description={t("No saves found yet. Play a game and SaveSync picks it up.")} />
           </PanelSectionRow>
         )}
         {recent.map((s) => (
           <PanelSectionRow key={s.id}>
-            <Field label={s.title} description={`${s.label} · ${STATE_LABEL[s.state] ?? s.state} · ${timeAgo(s.last_sync)}`} />
+            <Field label={s.title} description={`${s.label} · ${stateLabel(s.state)} · ${timeAgo(s.last_sync)}`} />
           </PanelSectionRow>
         ))}
       </PanelSection>
-      <PanelSection title="Device">
+      <PanelSection title={t("Device")}>
         <PanelSectionRow>
           <Field label={status.device_name} description={status.server_url ?? ""} />
         </PanelSectionRow>
@@ -252,10 +294,11 @@ function Content() {
               void refresh();
             }}
           >
-            Disconnect
+            {t("Disconnect")}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
+      <Language onChange={relang} />
     </>
   );
 }

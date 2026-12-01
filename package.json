@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "rollup -c",
+    "check": "tsc --noEmit && node scripts/check-i18n.mjs",
     "watch": "rollup -c -w"
   },
   "license": "MIT",

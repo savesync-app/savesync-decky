@@ -24,7 +24,10 @@ echo "› building the agent from $SRC (static, x86_64)…"
 docker build --platform linux/amd64 --target binaries --output type=local,dest=build/bin "$SRC"
 
 echo "› building the plugin UI…"
+# The texts the agent writes, so the panel can translate them: from the agent it ships.
+cp "$SRC/crates/savesync-core/locales/messages.json" src/locales/messages.json
 npm ci --no-audit --no-fund
+npm run check
 npm run build
 
 echo "› packaging…"
