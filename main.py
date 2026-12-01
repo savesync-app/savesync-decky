@@ -177,6 +177,14 @@ class Plugin:
         for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
             env.pop(key, None)
         log_path = os.path.join(decky.DECKY_PLUGIN_LOG_DIR, "agent.log")
+        # One log at a time, and not forever: above 5 MB the old one becomes agent.log.old.
+        if self.log:
+            self.log.close()
+        try:
+            if os.path.getsize(log_path) > 5 * 1024 * 1024:
+                os.replace(log_path, log_path + ".old")
+        except OSError:
+            pass
         self.log = open(log_path, "a", buffering=1)
         self.proc = subprocess.Popen(
             [binary, "daemon"], env=env, stdout=self.log, stderr=self.log, start_new_session=True
